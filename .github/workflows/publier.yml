@@ -1,0 +1,43 @@
+name: Publication Bouboule
+
+# Toutes les 15 minutes, publie les vidéos arrivées à l'heure dans outil/file_attente.json.
+# Verrou : rien ne part tant que la variable du dépôt PUBLICATION_ACTIVE ne vaut pas "oui".
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+    - cron: "0 6 * * 1"   # chaque lundi : prolonge le jeton Instagram
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publication
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publier
+        env:
+          PUBLICATION_ACTIVE: ${{ vars.PUBLICATION_ACTIVE }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+        run: python3 outil/publier.py run
+      - name: Prolonger le jeton Instagram
+        if: github.event.schedule == '0 6 * * 1' && vars.PUBLICATION_ACTIVE == 'oui'
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+        run: python3 outil/publier.py instagram-rafraichir
+      - name: Enregistrer le journal
+        if: always()
+        run: |
+          git config user.name "bouboule-bot"
+          git config user.email "bouboule-bot@users.noreply.github.com"
+          git add outil/journal.json 2>/dev/null || true
+          git diff --cached --quiet || (git commit -m "Journal de publication" && git push)
